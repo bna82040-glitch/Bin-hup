@@ -1,1 +1,410 @@
-3636
+-- BIN HUB (LocalScript, đặt trong StarterPlayer > StarterPlayerScripts)
+-- Đã tối ưu cho Delta Executor / Mobile
+
+local CONFIG = {
+	ButtonImage = "https://i.ibb.co/cK0HrMny/file-00000000e938820b8d2a27cb0e4a791a.png",
+	AssetId = 0, -- dán ID ảnh Roblox vào đây nếu link vẫn lỗi
+	ButtonSize = 50,
+	Title = "BIN HUB",
+	SubTitle = "BIN HUB | script tổng hợp premium 2.0",
+}
+
+-- Bọc toàn bộ trong pcall để tránh crash
+local ok, err = pcall(function()
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui", 10)
+if not playerGui then return end
+
+-- Tắt bản đang chạy trước đó (tránh chạy chồng gây lag)
+local env = getgenv and getgenv() or _G
+if env.BinHubClose then pcall(env.BinHubClose) end
+local old = playerGui:FindFirstChild("BinHub")
+if old then old:Destroy() end
+
+local connections = {}
+local function connect(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(connections, c)
+	return c
+end
+
+-- Helper an toàn
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do
+		pcall(function() o[k] = v end)
+	end
+	o.Parent = parent
+	return o
+end
+
+local function round(o, r)
+	new("UICorner", {CornerRadius = r or UDim.new(0, 8)}, o)
+end
+
+local function stroke(o, color, t)
+	new("UIStroke", {Color = color, Thickness = t or 1, Transparency = 0.3,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+end
+
+local WHITE = Color3.new(1, 1, 1)
+local PURPLE = Color3.fromRGB(170, 90, 255)
+local BG = Color3.fromRGB(3, 3, 11)
+
+local function text(parent, str, size, pos, dim, props)
+	local l = new("TextLabel", {BackgroundTransparency = 1, Text = str, TextSize = size,
+		Position = pos, Size = dim, TextColor3 = WHITE, Font = Enum.Font.GothamBold,
+		TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true}, parent)
+	for k, v in pairs(props or {}) do
+		pcall(function() l[k] = v end)
+	end
+	return l
+end
+
+local function button(parent, str, pos, dim, color, alpha)
+	local b = new("TextButton", {Text = str, Position = pos, Size = dim, BackgroundColor3 = color,
+		BackgroundTransparency = alpha or 0, TextColor3 = WHITE, Font = Enum.Font.GothamBold,
+		TextSize = 13, AutoButtonColor = true}, parent)
+	round(b)
+	return b
+end
+
+local function onClick(btn, fn)
+	connect(btn.Activated, fn)
+end
+
+-- DẢI NGÂN HÀ
+local rng = Random.new(7)
+local function gauss(s)
+	return math.sqrt(-2 * math.log(1 - rng:NextNumber())) * math.cos(2 * math.pi * rng:NextNumber()) * s
+end
+
+local twinkles = {}
+local function galaxy(parent, scale, amount)
+	local holder = new("Frame", {Size = UDim2.fromScale(1, 1), BackgroundColor3 = BG,
+		BorderSizePixel = 0, ZIndex = 0}, parent)
+	local TILT = -0.45
+	local function dot(x, y, size, color, alpha)
+		return new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(size, size),
+			Position = UDim2.new(0.5, x * scale, 0.5, y * scale), BackgroundColor3 = color,
+			BackgroundTransparency = alpha or 0, BorderSizePixel = 0}, holder)
+	end
+	local function place(x, y, size, color, alpha)
+		y *= 0.55
+		local c, s = math.cos(TILT), math.sin(TILT)
+		local d = dot(x * c - y * s, x * s + y * c, size, color, alpha)
+		round(d, UDim.new(1, 0))
+	end
+	local function colorAt(d)
+		local keys = {Color3.fromRGB(255, 225, 120), Color3.fromRGB(255, 110, 90),
+			Color3.fromRGB(255, 60, 190), Color3.fromRGB(160, 70, 255), Color3.fromRGB(60, 140, 255)}
+		local p = math.clamp(d, 0, 0.999) * 4
+		local i = math.floor(p)
+		return keys[i + 1]:Lerp(keys[i + 2], p - i)
+	end
+	for _ = 1, amount // 3 do
+		local d = dot(rng:NextInteger(-385, 385), rng:NextInteger(-260, 260), rng:NextInteger(1, 2), WHITE, 0.2)
+		table.insert(twinkles, d)
+	end
+	for i = 0, amount - 1 do
+		local d = i / amount
+		for k = 0, 3 do
+			local a = k * math.pi / 2 + d * 5.5
+			local r, s = 10 + d * 290, 4 + d * 22
+			place(r * math.cos(a) + gauss(s), r * math.sin(a) + gauss(s),
+				rng:NextInteger(2, 3), colorAt(d), 0.25)
+		end
+	end
+	for _ = 1, amount // 2 do
+		place(gauss(24), gauss(24), rng:NextInteger(2, 4), Color3.fromRGB(255, 235, 170), 0.15)
+	end
+	return holder
+end
+
+local gui = new("ScreenGui", {Name = "BinHub", ResetOnSpawn = false, DisplayOrder = 100,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, playerGui)
+
+-- KÉO THẢ
+local function draggable(handle, target)
+	local input, start, origin, moved
+	connect(handle.InputBegan, function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+			input, start, origin, moved = i, i.Position, target.Position, false
+		end
+	end)
+	connect(UIS.InputChanged, function(i)
+		if not input then return end
+		if i == input or (input.UserInputType == Enum.UserInputType.MouseButton1
+			and i.UserInputType == Enum.UserInputType.MouseMovement) then
+			local d = i.Position - start
+			if d.Magnitude > 6 then moved = true end
+			if moved then
+				target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X,
+					origin.Y.Scale, origin.Y.Offset + d.Y)
+			end
+		end
+	end)
+	connect(UIS.InputEnded, function(i)
+		if i == input then input = nil end
+	end)
+	return function() return moved end
+end
+
+-- KHUNG MENU
+local main = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(560, 370), BackgroundColor3 = BG, BorderSizePixel = 0, Active = true,
+	ClipsDescendants = true}, gui)
+round(main, UDim.new(0, 14))
+stroke(main, PURPLE, 2)
+galaxy(main, 0.95, 130)
+
+local uiScale = new("UIScale", {}, main)
+local userScale = 1
+
+local function baseScale()
+	local v = gui.AbsoluteSize
+	return math.min(1, v.X * 0.9 / 560, v.Y * 0.86 / 370)
+end
+
+local function fit()
+	local v = gui.AbsoluteSize
+	if v.X <= 0 or v.Y <= 0 then return end
+	uiScale.Scale = math.min(baseScale() * userScale, v.X / 560, v.Y / 370)
+end
+
+local function resize(step)
+	local v = gui.AbsoluteSize
+	if v.X <= 0 or v.Y <= 0 then return end
+	local maxScale = math.min(v.X / 560, v.Y / 370) / baseScale()
+	userScale = math.clamp(userScale + step, 0.5, math.max(0.5, math.min(1.5, maxScale)))
+	fit()
+end
+
+connect(gui:GetPropertyChangedSignal("AbsoluteSize"), fit)
+fit()
+
+local header = new("Frame", {Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = BG,
+	BackgroundTransparency = 0.4, BorderSizePixel = 0, Active = true}, main)
+draggable(header, main)
+
+local avatar = new("ImageLabel", {Position = UDim2.fromOffset(10, 8), Size = UDim2.fromOffset(40, 40),
+	BackgroundColor3 = Color3.fromRGB(30, 15, 55), ScaleType = Enum.ScaleType.Fit}, header)
+round(avatar, UDim.new(1, 0))
+stroke(avatar, PURPLE, 2)
+avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. player.UserId .. "&w=150&h=150"
+
+text(header, CONFIG.Title, 16, UDim2.fromOffset(60, 10), UDim2.fromOffset(170, 18))
+text(header, CONFIG.SubTitle, 10, UDim2.fromOffset(60, 29), UDim2.fromOffset(200, 24),
+	{Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(200, 185, 230)})
+
+local minusBtn = button(header, "−", UDim2.new(1, -160, 0, 13), UDim2.fromOffset(32, 30), PURPLE, 0.55)
+local plusBtn = button(header, "+", UDim2.new(1, -121, 0, 13), UDim2.fromOffset(32, 30), PURPLE, 0.55)
+minusBtn.TextSize, plusBtn.TextSize = 22, 22
+onClick(minusBtn, function() resize(-0.1) end)
+onClick(plusBtn, function() resize(0.1) end)
+
+local hideBtn = button(header, "□", UDim2.new(1, -82, 0, 13), UDim2.fromOffset(32, 30), PURPLE, 0.75)
+local closeBtn = button(header, "×", UDim2.new(1, -44, 0, 13), UDim2.fromOffset(32, 30), Color3.fromRGB(230, 50, 100), 0.4)
+hideBtn.TextSize, closeBtn.TextSize = 20, 22
+
+-- THANH MỤC + TRANG NỘI DUNG
+local side = new("Frame", {Position = UDim2.fromOffset(8, 64), Size = UDim2.new(0, 140, 1, -72),
+	BackgroundColor3 = BG, BackgroundTransparency = 0.4, BorderSizePixel = 0}, main)
+round(side, UDim.new(0, 10))
+
+local tabs = {}
+local function selectTab(tab)
+	for _, t in ipairs(tabs) do
+		t.page.Visible = (t == tab)
+		t.btn.BackgroundTransparency = (t == tab) and 0.35 or 1
+	end
+end
+
+local function addTab(name)
+	local btn = button(side, "  " .. name, UDim2.fromOffset(6, 6 + #tabs * 42), UDim2.new(1, -12, 0, 36), PURPLE, 1)
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	local page = new("ScrollingFrame", {Position = UDim2.fromOffset(156, 64), Size = UDim2.new(1, -164, 1, -72),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, Visible = false,
+		CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
+	new("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, page)
+	local tab = {btn = btn, page = page, count = 0}
+	table.insert(tabs, tab)
+	onClick(btn, function() selectTab(tab) end)
+	return tab
+end
+
+local function row(tab, title, desc, kind, callback)
+	tab.count += 1
+	local card = new("TextButton", {Text = "", Size = UDim2.new(1, -8, 0, 56), BackgroundColor3 = BG,
+		BackgroundTransparency = 0.3, AutoButtonColor = false, LayoutOrder = tab.count}, tab.page)
+	round(card)
+	stroke(card, PURPLE)
+	text(card, title, 13, UDim2.fromOffset(10, 8), UDim2.new(1, -70, 0, 18))
+	text(card, desc, 10, UDim2.fromOffset(10, 28), UDim2.new(1, -70, 0, 24),
+		{Font = Enum.Font.Gotham, TextColor3 = Color3.fromRGB(190, 190, 215)})
+	local on, busy, knob, track = false, false, nil, nil
+	if kind == "toggle" then
+		track = new("Frame", {Position = UDim2.new(1, -52, 0.5, -11), Size = UDim2.fromOffset(42, 22),
+			BackgroundColor3 = Color3.fromRGB(65, 60, 90)}, card)
+		round(track, UDim.new(1, 0))
+		knob = new("Frame", {Position = UDim2.fromOffset(3, 3), Size = UDim2.fromOffset(16, 16),
+			BackgroundColor3 = WHITE}, track)
+		round(knob, UDim.new(1, 0))
+	else
+		text(card, "›", 24, UDim2.new(1, -32, 0, 0), UDim2.new(0, 20, 1, 0))
+	end
+	onClick(card, function()
+		if busy then return end -- chống bấm liên tục
+		if kind == "toggle" then
+			on = not on
+			TweenService:Create(knob, TweenInfo.new(0.15), {Position = UDim2.fromOffset(on and 23 or 3, 3)}):Play()
+			track.BackgroundColor3 = on and PURPLE or Color3.fromRGB(65, 60, 90)
+		end
+		if callback then
+			busy = true
+			task.delay(1, function() busy = false end)
+			local ran, e = pcall(callback, on)
+			if not ran then warn("[BIN HUB] " .. title .. " lỗi: " .. tostring(e)) end
+		end
+	end)
+end
+
+local fruits = addTab("🍎 Blox Fruits")
+local hot = addTab("🔥 Game Hot")
+local other = addTab("🧩 Mục Khác")
+local news = addTab("🔔 Thông Báo")
+selectTab(fruits)
+
+-- NÚT TRÒN BẬT/TẮT
+pcall(function() gui.ScreenInsets = Enum.ScreenInsets.None end)
+local toggle = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.109, 0.262),
+	Size = UDim2.fromOffset(CONFIG.ButtonSize, CONFIG.ButtonSize), BackgroundColor3 = BG, Active = true}, gui)
+round(toggle, UDim.new(1, 0))
+stroke(toggle, PURPLE, 2)
+
+local label = text(toggle, "BIN", 14, UDim2.new(), UDim2.fromScale(1, 1),
+	{TextXAlignment = Enum.TextXAlignment.Center})
+local icon = new("ImageLabel", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+	ScaleType = Enum.ScaleType.Crop, ZIndex = 2}, toggle)
+round(icon, UDim.new(1, 0))
+
+-- TẢI ẢNH
+task.spawn(function()
+	if CONFIG.AssetId ~= 0 then
+		icon.Image = "rbxthumb://type=Asset&id=" .. CONFIG.AssetId .. "&w=150&h=150"
+	else
+		local url = CONFIG.ButtonImage
+		local file = "binhub_" .. url:gsub("%W", ""):sub(-40) .. ".png"
+
+		local function isImage(d)
+			return type(d) == "string" and (d:sub(1, 4) == "\137PNG" or d:sub(1, 3) == "\255\216\255")
+		end
+
+		local saved = false
+		pcall(function() saved = isfile(file) and isImage(readfile(file)) end)
+
+		for try = 1, 5 do
+			if saved then break end
+			local data
+			pcall(function()
+				data = request({Url = url, Method = "GET",
+					Headers = {["User-Agent"] = "Mozilla/5.0"}}).Body
+			end)
+			if not isImage(data) then
+				pcall(function() data = game:HttpGet(url) end)
+			end
+			if isImage(data) then
+				saved = pcall(writefile, file, data)
+			end
+			if not saved then task.wait(try) end
+		end
+
+		if saved then
+			pcall(function() icon.Image = getcustomasset(file) end)
+		end
+	end
+
+	for _ = 1, 50 do
+		if icon.IsLoaded then label.Visible = false return end
+		task.wait(0.2)
+	end
+	warn("[BIN HUB] Ảnh chưa hiện được")
+end)
+
+local hit = new("TextButton", {Text = "", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3}, toggle)
+local wasDragged = draggable(hit, toggle)
+onClick(hit, function()
+	if not wasDragged() then main.Visible = not main.Visible end
+end)
+onClick(hideBtn, function() main.Visible = false end)
+
+-- BẢNG XÁC NHẬN TẮT
+local shade = new("TextButton", {Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1),
+	BackgroundColor3 = BG, BackgroundTransparency = 0.35, Visible = false, ZIndex = 10}, main)
+local box = new("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(300, 130), BackgroundColor3 = Color3.fromRGB(25, 10, 48)}, shade)
+round(box, UDim.new(0, 12))
+stroke(box, PURPLE, 2)
+text(box, "Bạn có muốn tắt hoàn toàn script?", 15, UDim2.fromOffset(16, 14), UDim2.new(1, -32, 0, 46),
+	{TextXAlignment = Enum.TextXAlignment.Center})
+local yes = button(box, "Yes", UDim2.fromOffset(20, 76), UDim2.fromOffset(122, 36), Color3.fromRGB(220, 50, 100))
+local no = button(box, "No", UDim2.fromOffset(158, 76), UDim2.fromOffset(122, 36), PURPLE)
+
+local alive = true
+local function shutdown()
+	alive = false
+	for _, c in ipairs(connections) do
+		pcall(function() c:Disconnect() end)
+	end
+	gui:Destroy()
+end
+env.BinHubClose = shutdown
+
+onClick(closeBtn, function() shade.Visible = true end)
+onClick(no, function() shade.Visible = false end)
+onClick(yes, shutdown)
+
+-- HIỆU ỨNG SAO
+task.spawn(function()
+	while alive do
+		if main.Visible and #twinkles > 0 then
+			for _ = 1, 6 do
+				local s = twinkles[rng:NextInteger(1, #twinkles)]
+				s.BackgroundTransparency = rng:NextNumber(0, 0.85)
+			end
+		end
+		task.wait(0.15)
+	end
+end)
+
+-- ===== [1] BLOX FRUITS =====
+row(fruits, "Real Kid Key", "Blox Fruits - Real Kid", "button", function()
+	getgenv().Key = ""  -- điền key nếu script yêu cầu
+	loadstring(game:HttpGet(
+		"https://raw.githubusercontent.com/realkidhub/realkid/refs/heads/main/main.lua"
+	))()
+end)
+
+-- ===== [2] GAME HOT =====
+row(hot, "Script 1", "Mô tả", "button", function()
+	-- dán script vào đây
+end)
+
+-- ===== [3] MỤC KHÁC =====
+row(other, "Script 1", "Mô tả", "button", function()
+	-- dán script vào đây
+end)
+
+-- ===== [4] THÔNG BÁO =====
+row(news, "Thông báo", "Nội dung thông báo", "button")
+
+end) -- kết thúc pcall
+
+if not ok then
+	warn("[BIN HUB] Lỗi khởi tạo: " .. tostring(err))
+end
